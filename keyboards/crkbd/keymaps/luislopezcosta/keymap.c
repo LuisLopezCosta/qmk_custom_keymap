@@ -32,16 +32,36 @@ enum {
   TD_LSFTTAB_CAPS = 6
 };
 
-// Tap dance del pulgar: 1 toque/mantener = GUI (Cmd) en macOS o Ctrl en
-// Windows/Linux; 2 toques = Alt+Espacio. Se implementa a mano porque el
-// intercambio Ctrl<->GUI de keymap_config no se aplica dentro de los tap dances.
+// Ctrl y Cmd según el sistema, para copiar/pegar siempre con la tecla de abajo
+// a la izquierda:
+//   Mac:           abajo-izq = Cmd,  pulgar = Ctrl
+//   Windows/Linux: abajo-izq = Ctrl, pulgar = Win/Super
+// Se decide en el momento de pulsar con detected_host_os() (lo mismo que muestra
+// el OLED). macOS a veces se detecta como iOS, y mientras no se sabe el sistema
+// (OS_UNSURE) también se trata como Mac.
+static bool host_is_mac(void) {
+#ifdef OS_DETECTION_ENABLE
+  os_variant_t os = detected_host_os();
+  return os != OS_WINDOWS && os != OS_LINUX;
+#else
+  return true;
+#endif
+}
+
+// Tecla de abajo a la izquierda: Cmd en Mac, Ctrl en Windows/Linux
+static uint16_t os_ctl_kc(void) { return host_is_mac() ? KC_LGUI : KC_LCTL; }
+// Tecla del pulgar: Ctrl en Mac, Win/Super en Windows/Linux
+static uint16_t os_gui_kc(void) { return host_is_mac() ? KC_LCTL : KC_LGUI; }
+
+// Tap dance del pulgar: 1 toque/mantener = os_gui_kc();
+// 2 toques = Cmd+Espacio en Mac (Spotlight), Alt+Espacio en Windows/Linux.
 static uint16_t td_gui_altspc_kc = KC_NO;
 
 void td_gui_altspc_finished(tap_dance_state_t *state, void *user_data) {
   if (state->count == 1) {
-    td_gui_altspc_kc = keymap_config.swap_lctl_lgui ? KC_LCTL : KC_LGUI;
+    td_gui_altspc_kc = os_gui_kc();
   } else {
-    td_gui_altspc_kc = LALT(KC_SPC);
+    td_gui_altspc_kc = host_is_mac() ? LGUI(KC_SPC) : LALT(KC_SPC);
   }
   register_code16(td_gui_altspc_kc);
 }
@@ -77,7 +97,11 @@ enum custom_keycodes {
 
   //Excel
   EXC_F,
-  EXC_V
+  EXC_V,
+
+  // Ctrl/Cmd según el sistema (ver os_ctl_kc / os_gui_kc)
+  OS_CTL,
+  OS_GUI
 };
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
@@ -87,7 +111,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|------+------+------+------+------+------|                |------+------+-------+------+-------+--------|
     TD(TD_LSFT_TAB),  KC_A,  KC_S,  KC_D,  KC_F,  KC_G,          KC_H,  KC_J,  KC_K,  KC_L, KC_SCLN,KC_QUOT,
   //|------+------+------+------+------+------|                |------+------+-------+------+-------+--------|
-    KC_LCTL,  KC_Z,  KC_X,  KC_C,  KC_V,  KC_B,                  KC_N,  KC_M,KC_COMM,KC_DOT,KC_SLSH,KC_RALT,
+    OS_CTL,  KC_Z,  KC_X,  KC_C,  KC_V,  KC_B,                  KC_N,  KC_M,KC_COMM,KC_DOT,KC_SLSH,KC_RALT,
   //|------+------+------+------+------+------+------|  |------+------+------+-------+------+-------+--------|
                     TD(TD_LGUI_ALTSPC), LOWER, KC_SPC,   KC_ENT, RAISE, KC_LALT
                                   //`--------------------'  `--------------------'
@@ -99,9 +123,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|------+------+-------+-------+-------+-------|                |------+------+------+------+------+------|
     TD(TD_LSFT_TAB), KC_1,   TD(TD_2_F2),   KC_3,  TD(TD_4_F4), TD(TD_5_F5), KC_END, KC_LEFT, KC_DOWN, KC_RIGHT, KC_NO, KC_NO,
   //|------+------+-------+-------+-------+-------|                |------+------+------+------+------+------|
-    KC_LCTL, KC_6,   KC_7,   KC_8,  KC_9, TD(TD_0_F10),              KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,
+    OS_CTL,  KC_6,   KC_7,   KC_8,  KC_9, TD(TD_0_F10),              KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,
   //|------+------+-------+-------+-------+-------+------|  |------+------+------+------+------+------+------|
-                                    KC_LGUI, LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
+                                    OS_GUI,  LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
                                   //`--------------------'  `--------------------'
   ),
 
@@ -111,9 +135,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|------+------+------+------+------+------|                |------+------+------+------+------+------|
     TD(TD_LSFTTAB_CAPS), KC_NO, KC_NO, KC_NO, EXC_F, KC_NO,                KC_MINS,KC_PLUS,KC_LCBR,KC_RCBR,KC_PIPE,KC_GRV,
   //|------+------+------+------+------+------|                |------+------+------+------+------+------|
-    KC_LCTL, KC_NO, KC_NO, KC_NO, EXC_V,KC_NO,                KC_UNDS,KC_EQL,KC_LBRC,KC_RBRC,KC_BSLS,KC_TILD,
+    OS_CTL,  KC_NO, KC_NO, KC_NO, EXC_V,KC_NO,                KC_UNDS,KC_EQL,KC_LBRC,KC_RBRC,KC_BSLS,KC_TILD,
   //|------+------+------+------+------+------+------|  |------+------+------+------+------+------+------|
-                                KC_LGUI, LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
+                                OS_GUI,  LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
                               //`--------------------'  `--------------------'
   ),
 
@@ -125,7 +149,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|------+------+------+------+------+------|                |------+------+------+------+------+------|
     RM_NEXT,RM_HUED,RM_SATD,RM_VALD,RM_SPDD,KC_NO,               KC_BRID, KC_VOLD, KC_MUTE, KC_VOLU, KC_NO, RM_PREV,
   //|------+------+------+------+------+------+------|  |------+------+------+------+------+------+------|
-                                KC_LGUI, LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
+                                OS_GUI,  LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
                               //`--------------------'  `--------------------'
   )
 };
@@ -139,6 +163,14 @@ void update_tri_layer_RGB(uint8_t layer1, uint8_t layer2, uint8_t layer3) {
   } else {
     layer_off(layer3);
   }
+}
+
+// Al arrancar, ignora cualquier intercambio Ctrl<->GUI que haya quedado guardado
+// en la EEPROM (de firmwares anteriores o de teclas "magic"). El cambio según el
+// sistema lo hacen OS_CTL, OS_GUI y el tap dance del pulgar.
+void keyboard_post_init_user(void) {
+    keymap_config.swap_lctl_lgui = false;
+    keymap_config.swap_rctl_rgui = false;
 }
 
 void matrix_init_user(void) {
@@ -331,14 +363,48 @@ bool oled_task_user(void) {
     render_space();
     render_mod_status_gui_alt(get_mods()|get_oneshot_mods());
     render_mod_status_ctrl_shift(get_mods()|get_oneshot_mods());
+#ifdef OS_DETECTION_ENABLE
+    // Sistema detectado (solo en la mitad conectada por USB, que es quien detecta)
+    if (is_keyboard_master()) {
+        render_space();
+        switch (detected_host_os()) {
+            case OS_MACOS:   oled_write_P(PSTR(" MAC "), false); break;
+            case OS_IOS:     oled_write_P(PSTR(" iOS "), false); break;
+            case OS_WINDOWS: oled_write_P(PSTR(" WIN "), false); break;
+            case OS_LINUX:   oled_write_P(PSTR(" LNX "), false); break;
+            default:         oled_write_P(PSTR(" ??? "), false); break;
+        }
+        // Lo que manda la tecla de abajo a la izquierda con el sistema detectado
+        oled_write_P(host_is_mac() ? PSTR(" CMD ") : PSTR(" CTL "), false);
+    }
+#endif
     return false;
 }
 
 #endif
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
   static uint8_t saved_mods   = 0;
+  // Lo registrado al pulsar, para soltar lo mismo aunque cambie el sistema detectado
+  static uint16_t os_ctl_held = KC_NO;
+  static uint16_t os_gui_held = KC_NO;
 
   switch (keycode) {
+    case OS_CTL:
+      if (record->event.pressed) {
+        os_ctl_held = os_ctl_kc();
+        register_code(os_ctl_held);
+      } else {
+        unregister_code(os_ctl_held);
+      }
+      return false;
+    case OS_GUI:
+      if (record->event.pressed) {
+        os_gui_held = os_gui_kc();
+        register_code(os_gui_held);
+      } else {
+        unregister_code(os_gui_held);
+      }
+      return false;
     case LOWER:
       if (record->event.pressed) {
         layer_on(_LOWER);
@@ -419,18 +485,6 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
   }
   return true;
 }
-
-#ifdef OS_DETECTION_ENABLE
-// En macOS/iOS (o si no se reconoce el sistema) el teclado queda tal cual:
-// Cmd en el pulgar. En Windows/Linux se intercambian Ctrl y GUI para que el
-// mismo pulgar haga Ctrl, así copiar/pegar se hace con el mismo movimiento.
-bool process_detected_host_os_user(os_variant_t detected_os) {
-    bool swap = (detected_os == OS_WINDOWS || detected_os == OS_LINUX);
-    keymap_config.swap_lctl_lgui = swap;
-    keymap_config.swap_rctl_rgui = swap;
-    return true;
-}
-#endif
 
 #ifdef RGB_MATRIX_ENABLE
 // Pinta todo el teclado de azul mientras LOWER está activo.
