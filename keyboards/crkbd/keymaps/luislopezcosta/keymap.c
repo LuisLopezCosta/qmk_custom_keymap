@@ -387,13 +387,141 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
   // Lo registrado al pulsar, para soltar lo mismo aunque cambie el sistema detectado
   static uint16_t os_ctl_held = KC_NO;
   static uint16_t os_gui_held = KC_NO;
+  // Atajos de Windows en Mac (ver más abajo)
+  static bool     os_ctl_down     = false;  // tecla de abajo-izq pulsada en Mac (manda Cmd)
+  static uint8_t  word_mode_keys  = 0;      // flechas/backspace mandadas con Option en vez de Cmd
+  static uint16_t nav_sent        = KC_NO;  // lo que mandó Inicio/Fin en Mac
+  static bool     nav_added_gui   = false;
+
+  // Tildes en Mac como AltGr en Windows (US International): RALT + tecla.
+  //   RALT + a/e/i/o/u = á é í ó ú   RALT + n = ñ   RALT + y = ü
+  //   RALT + / = ¿                   RALT + 1 = ¡ (nativo de Mac)
+  // El teclado hace por ti la secuencia de Mac: Option+E (o N, U), y luego la
+  // letra sin Option. Shift se respeta (Á, Ñ...). Requiere la distribución
+  // "ABC" o "U.S." en Mac. En Windows no se toca: AltGr ya hace esto.
+  if (record->event.pressed && host_is_mac() && (get_mods() & MOD_BIT(KC_RALT))) {
+    uint16_t dead = KC_NO, letter = keycode;
+    switch (keycode) {
+      case KC_A: case KC_E: case KC_I: case KC_O: case KC_U: dead = KC_E; break;
+      case KC_N: dead = KC_N; break;
+      case KC_Y: dead = KC_U; letter = KC_U; break;
+    }
+    if (dead != KC_NO) {
+      uint8_t mods  = get_mods();
+      uint8_t shift = mods & MOD_MASK_SHIFT;
+      // 1) Option + tecla muerta, sin Shift
+      del_mods(shift);
+      tap_code(dead);
+      // 2) la letra sin Option, con Shift si estaba pulsado
+      del_mods(MOD_BIT(KC_RALT));
+      add_mods(shift);
+      tap_code(letter);
+      // 3) deja los modificadores como estaban
+      set_mods(mods);
+      send_keyboard_report();
+      return false;
+    }
+    if (keycode == KC_SLSH) {  // ¿ = Option + Shift + /
+      add_weak_mods(MOD_BIT(KC_LSFT));
+      tap_code(KC_SLSH);
+      del_weak_mods(MOD_BIT(KC_LSFT));
+      send_keyboard_report();
+      return false;
+    }
+  }
+
+  // Atajos de edición de Windows en Mac. "Ctrl" es la tecla de abajo a la
+  // izquierda (OS_CTL), que en Mac manda Cmd:
+  //   Ctrl + ←/→/↑/↓   -> Option + flecha  (palabra / párrafo; con Shift selecciona)
+  //   Ctrl + Backspace -> Option + Backspace (borra la palabra anterior)
+  //   Inicio / Fin     -> Cmd + ←/→  (inicio/fin de línea; con Shift selecciona)
+  //   Ctrl + Inicio/Fin -> Cmd + ↑/↓ (inicio/fin del documento)
+  switch (keycode) {
+    case KC_RIGHT: case KC_LEFT: case KC_DOWN: case KC_UP: {
+      uint8_t bit = 1 << (keycode - KC_RIGHT);
+      if (record->event.pressed) {
+        if (os_ctl_down && host_is_mac()) {
+          if (!word_mode_keys) {
+            del_mods(MOD_BIT(KC_LGUI));
+            add_mods(MOD_BIT(KC_LALT));
+          }
+          word_mode_keys |= bit;
+          register_code(keycode);
+          return false;
+        }
+      } else if (word_mode_keys & bit) {
+        unregister_code(keycode);
+        word_mode_keys &= ~bit;
+        if (!word_mode_keys) {
+          del_mods(MOD_BIT(KC_LALT));
+          if (os_ctl_down) add_mods(MOD_BIT(KC_LGUI));
+          send_keyboard_report();
+        }
+        return false;
+      }
+      break;
+    }
+    case BSPC_DEL:
+      if (record->event.pressed) {
+        if (os_ctl_down && host_is_mac()) {
+          if (!word_mode_keys) {
+            del_mods(MOD_BIT(KC_LGUI));
+            add_mods(MOD_BIT(KC_LALT));
+          }
+          word_mode_keys |= 0x10;
+          register_code(KC_BSPC);
+          return false;
+        }
+      } else if (word_mode_keys & 0x10) {
+        unregister_code(KC_BSPC);
+        word_mode_keys &= ~0x10;
+        if (!word_mode_keys) {
+          del_mods(MOD_BIT(KC_LALT));
+          if (os_ctl_down) add_mods(MOD_BIT(KC_LGUI));
+          send_keyboard_report();
+        }
+        return false;
+      }
+      break;
+    case KC_HOME: case KC_END:
+      if (record->event.pressed) {
+        if (host_is_mac()) {
+          bool home = (keycode == KC_HOME);
+          if (os_ctl_down) {   // Cmd ya está pulsado
+            nav_sent      = home ? KC_UP : KC_DOWN;
+            nav_added_gui = false;
+          } else {
+            nav_sent      = home ? KC_LEFT : KC_RIGHT;
+            nav_added_gui = true;
+            add_mods(MOD_BIT(KC_LGUI));
+          }
+          register_code(nav_sent);
+          return false;
+        }
+      } else if (nav_sent != KC_NO) {
+        unregister_code(nav_sent);
+        nav_sent = KC_NO;
+        if (nav_added_gui) {
+          del_mods(MOD_BIT(KC_LGUI));
+          nav_added_gui = false;
+          send_keyboard_report();
+        }
+        return false;
+      }
+      break;
+  }
 
   switch (keycode) {
     case OS_CTL:
       if (record->event.pressed) {
         os_ctl_held = os_ctl_kc();
+        os_ctl_down = (os_ctl_held == KC_LGUI);
         register_code(os_ctl_held);
       } else {
+        os_ctl_down = false;
+        if (word_mode_keys) {  // se soltó Ctrl con una flecha aún pulsada
+          del_mods(MOD_BIT(KC_LALT));
+        }
         unregister_code(os_ctl_held);
       }
       return false;
