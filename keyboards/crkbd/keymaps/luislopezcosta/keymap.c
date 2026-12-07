@@ -32,9 +32,28 @@ enum {
   TD_LSFTTAB_CAPS = 6
 };
 
+// Tap dance del pulgar: 1 toque/mantener = GUI (Cmd) en macOS o Ctrl en
+// Windows/Linux; 2 toques = Alt+Espacio. Se implementa a mano porque el
+// intercambio Ctrl<->GUI de keymap_config no se aplica dentro de los tap dances.
+static uint16_t td_gui_altspc_kc = KC_NO;
+
+void td_gui_altspc_finished(tap_dance_state_t *state, void *user_data) {
+  if (state->count == 1) {
+    td_gui_altspc_kc = keymap_config.swap_lctl_lgui ? KC_LCTL : KC_LGUI;
+  } else {
+    td_gui_altspc_kc = LALT(KC_SPC);
+  }
+  register_code16(td_gui_altspc_kc);
+}
+
+void td_gui_altspc_reset(tap_dance_state_t *state, void *user_data) {
+  unregister_code16(td_gui_altspc_kc);
+  td_gui_altspc_kc = KC_NO;
+}
+
 //Tap Dance Definitions
 tap_dance_action_t tap_dance_actions[] = {
-  [TD_LGUI_ALTSPC]  = ACTION_TAP_DANCE_DOUBLE(KC_LGUI, LALT(KC_SPC)),
+  [TD_LGUI_ALTSPC]  = ACTION_TAP_DANCE_FN_ADVANCED(NULL, td_gui_altspc_finished, td_gui_altspc_reset),
   [TD_LSFT_TAB] = ACTION_TAP_DANCE_DOUBLE(KC_LSFT,KC_TAB), 
   [TD_2_F2] = ACTION_TAP_DANCE_DOUBLE(KC_2,KC_F2),
   [TD_4_F4] = ACTION_TAP_DANCE_DOUBLE(KC_4,KC_F4),
@@ -102,9 +121,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //,-----------------------------------------.                ,-----------------------------------------.
     QK_BOOT,RGBRST, KC_NO, KC_NO, KC_NO, KC_NO,                KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,
   //|------+------+------+------+------+------|                |------+------+------+------+------+------|
-    RGB_TOG,RGB_HUI,RGB_SAI,RGB_VAI,RGB_SPI,KC_NO,               KC_BRIU, KC_MPRV,KC_MPLY, KC_MNXT, KC_NO, KC_NO,
+    RM_TOGG,RM_HUEU,RM_SATU,RM_VALU,RM_SPDU,KC_NO,               KC_BRIU, KC_MPRV,KC_MPLY, KC_MNXT, KC_NO, KC_NO,
   //|------+------+------+------+------+------|                |------+------+------+------+------+------|
-    RGB_MOD,RGB_HUD,RGB_SAD,RGB_VAD,RGB_SPD,KC_NO,               KC_BRID, KC_VOLD, KC_MUTE, KC_VOLU, KC_NO, RGB_RMOD,
+    RM_NEXT,RM_HUED,RM_SATD,RM_VALD,RM_SPDD,KC_NO,               KC_BRID, KC_VOLD, KC_MUTE, KC_VOLU, KC_NO, RM_PREV,
   //|------+------+------+------+------+------+------|  |------+------+------+------+------+------+------|
                                 KC_LGUI, LOWER, KC_SPC,  KC_ENT, RAISE, KC_LALT
                               //`--------------------'  `--------------------'
@@ -184,7 +203,7 @@ void render_mod_status_gui_alt(uint8_t modifiers) {
         oled_write_P(gui_off_2, false);
     }
 
-    if (modifiers & MOD_MASK_GUI & MOD_MASK_ALT) {
+    if ((modifiers & MOD_MASK_GUI) && (modifiers & MOD_MASK_ALT)) {
         oled_write_P(on_on_2, false);
     } else if(modifiers & MOD_MASK_GUI) {
         oled_write_P(on_off_2, false);
@@ -250,7 +269,7 @@ void render_mod_status_ctrl_shift(uint8_t modifiers) {
         oled_write_P(ctrl_off_2, false);
     }
 
-    if (modifiers & MOD_MASK_CTRL & MOD_MASK_SHIFT) {
+    if ((modifiers & MOD_MASK_CTRL) && (modifiers & MOD_MASK_SHIFT)) {
         oled_write_P(on_on_2, false);
     } else if(modifiers & MOD_MASK_CTRL) {
         oled_write_P(on_off_2, false);
@@ -324,7 +343,6 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
       if (record->event.pressed) {
         layer_on(_LOWER);
         update_tri_layer_RGB(_LOWER, _RAISE, _ADJUST);
-        rgb_matrix_set_color_all(0, 0, 255);
       } else {
         layer_off(_LOWER);
         update_tri_layer_RGB(_LOWER, _RAISE, _ADJUST);
@@ -402,15 +420,27 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
   return true;
 }
 
+#ifdef OS_DETECTION_ENABLE
+// En macOS/iOS (o si no se reconoce el sistema) el teclado queda tal cual:
+// Cmd en el pulgar. En Windows/Linux se intercambian Ctrl y GUI para que el
+// mismo pulgar haga Ctrl, así copiar/pegar se hace con el mismo movimiento.
+bool process_detected_host_os_user(os_variant_t detected_os) {
+    bool swap = (detected_os == OS_WINDOWS || detected_os == OS_LINUX);
+    keymap_config.swap_lctl_lgui = swap;
+    keymap_config.swap_rctl_rgui = swap;
+    return true;
+}
+#endif
+
 #ifdef RGB_MATRIX_ENABLE
-
-void suspend_power_down_keymap(void) {
-    rgb_matrix_set_suspend_state(true);
+// Pinta todo el teclado de azul mientras LOWER está activo.
+// Se hace aquí (y no en process_record_user) porque este hook corre
+// después de cada frame de la animación y no se sobrescribe.
+bool rgb_matrix_indicators_user(void) {
+    if (layer_state_is(_LOWER) && !layer_state_is(_ADJUST)) {
+        rgb_matrix_set_color_all(0, 0, 255);
+    }
+    return false;
 }
-
-void suspend_wakeup_init_keymap(void) {
-    rgb_matrix_set_suspend_state(false);
-}
-
 #endif
 

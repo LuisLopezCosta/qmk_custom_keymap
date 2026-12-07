@@ -6,3 +6,4 @@ OLED_ENABLE        = yes
 OLED_DRIVER        = ssd1306
 LTO_ENABLE         = yes
 TAP_DANCE_ENABLE   = yes
+OS_DETECTION_ENABLE = yes
